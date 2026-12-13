@@ -1,0 +1,5 @@
+id: 5
+name: webui-dev
+users: 1
+models:
+  - {name: coder-14b, ctx: 131072, resident: true}

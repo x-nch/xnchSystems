@@ -1,0 +1,9 @@
+repository = "openbmb/MiniCPM5-2B-GGUF"
+filename = "MiniCPM5-2B-Q4_K_M.gguf"
+size_class = "1.56 GB"
+byte_size_source = "record stat -c %s after download"
+byte_size = 1561318368
+download_date = "2026-09-24"
+huggingface_hub_version = "1.32.0"
+sha256 = "ec2d5801640099e97d8d7e8003ad4d81f336e757811f03a26173dddf386602fd"
+license = "verify repository LICENSE and NOTICE before deployment"

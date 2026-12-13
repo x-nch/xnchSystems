@@ -1,0 +1,61 @@
+models:
+  ornith:
+    kind: llama
+    path: /home/x-nch/llm-stack/models/Ornith-1.5-9B-Q4_K_M.gguf
+    port: 8080
+    max_ctx: 131072
+    default_ctx: 65536
+    ngl: 99
+    weight_mb: 5900
+    kv_mb_per_token: 0.036
+    extra_args: ["--cache-type-k", "q4_0", "--cache-type-v", "q4_0", "-b", "512"]
+  security:
+    kind: llama
+    path: /home/x-nch/llm-stack/models/Qwen2.5-7B-Instruct-abliterated.i1-Q4_K_M.gguf
+    port: 8082
+    max_ctx: 131072
+    default_ctx: 8192
+    ngl: 99
+    weight_mb: 4800
+    kv_mb_per_token: 0.014
+    extra_args: ["--cache-type-k", "q4_0", "--cache-type-v", "q4_0", "-b", "512"]
+  qwen3-14b:
+    kind: llama
+    path: /home/x-nch/llm-stack/models/Qwen3-14B-Q4_K_M.gguf
+    port: 8083
+    max_ctx: 131072
+    default_ctx: 131072
+    ngl: 99
+    weight_mb: 9200
+    kv_mb_per_token: 0.020
+    extra_args:
+      ["--cache-type-k", "q4_0", "--cache-type-v", "q4_0",
+       "--rope-scaling", "yarn", "--rope-scale", "4", "--yarn-orig-ctx", "32768", "-b", "512"]
+  coder-14b:
+    kind: llama
+    path: /home/x-nch/llm-stack/models/qwen2.5-coder-14b-instruct-q4_k_m.gguf
+    port: 8084
+    max_ctx: 131072
+    default_ctx: 131072
+    ngl: 99
+    weight_mb: 9200
+    kv_mb_per_token: 0.020
+    extra_args: ["--cache-type-k", "q4_0", "--cache-type-v", "q4_0", "-b", "512"]
+  kokoro:
+    kind: cpu
+    hf_id: hexgrad/Kokoro-82M
+  whisper-tiny:
+    kind: cpu
+    hf_id: openai/whisper-tiny
+  flux-schnell:
+    kind: diffusers
+    hf_id: black-forest-labs/FLUX.1-schnell
+    weight_mb: 8000
+  wan21-14b:
+    kind: diffusers
+    hf_id: Wan-AI/Wan2.1-T2V-14B
+    weight_mb: 10750
+  wan21-1.3b:
+    kind: diffusers
+    hf_id: Wan-AI/Wan2.1-T2V-1.3B
+    weight_mb: 4100

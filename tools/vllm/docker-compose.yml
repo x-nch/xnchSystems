@@ -1,0 +1,50 @@
+version: '3.8'
+
+services:
+  vllm-fast:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: vllm-fast
+    runtime: nvidia
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=0
+    ports:
+      - "8000:8000"
+    volumes:
+      - /home/x-nch/vllm/docker/models/Qwen2.5-Coder-7B-Instruct-AWQ:/models/qwen-fast
+    command: >
+      python3 -m vllm.entrypoints.openai.api_server
+      --model /models/qwen-fast
+      --served-model-name qwen-fast
+      --host 0.0.0.0
+      --port 8000
+      --max-model-len 32768
+      --gpu-memory-utilization 0.4
+      --quantization awq
+      --enable-auto-tool-choice
+      --tool-call-parser qwen3_xml
+
+  vllm-quality:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: vllm-quality
+    runtime: nvidia
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=0
+    ports:
+      - "8001:8001"
+    volumes:
+      - /home/x-nch/vllm/docker/models/Qwen2.5-Coder-32B-Instruct-AWQ:/models/qwen-quality
+    command: >
+      python3 -m vllm.entrymodels.openai.api_server
+      --model /models/qwen-quality
+      --served-model-name qwen-quality
+      --host 0.0.0.0
+      --port 8001
+      --max-model-len 32768
+      --gpu-memory-utilization 0.85
+      --quantization awq
+      --enable-auto-tool-choice
+      --tool-call-parser qwen3_xml

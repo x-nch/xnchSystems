@@ -1,0 +1,5 @@
+id: 3
+name: reasoning
+users: 1
+models:
+  - {name: qwen3-14b, ctx: 131072, resident: true}

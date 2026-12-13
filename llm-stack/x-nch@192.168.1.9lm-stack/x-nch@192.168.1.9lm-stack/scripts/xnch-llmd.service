@@ -1,0 +1,13 @@
+[Unit]
+Description=xnch LLM stack daemon
+After=network.target
+
+[Service]
+User=xnch
+WorkingDirectory=/opt/llm-stack
+Environment=XNCH_LLM_URL=http://127.0.0.1:8765
+ExecStart=/opt/llm-stack/.venv/bin/xnch-llm serve --config-dir /opt/llm-stack/config
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

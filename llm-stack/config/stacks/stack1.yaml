@@ -1,0 +1,6 @@
+id: 1
+name: all-in-one
+users: 2
+models:
+  - {name: ornith, ctx: 65536, resident: true}
+  - {name: security, ctx: 32768, idle_timeout_s: 900}

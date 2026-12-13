@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Fake llama-server: parses llama.cpp-style flags, serves /health and canned SSE chat."""
+import argparse
+import json
+import signal
+import socketserver
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler
+
+parser = argparse.ArgumentParser()
+parser.add_argument("-m")
+parser.add_argument("--mmproj")
+parser.add_argument("-c", type=int, default=4096)
+parser.add_argument("-ngl", type=int, default=0)
+parser.add_argument("--cache-type-k")
+parser.add_argument("--cache-type-v")
+parser.add_argument("--parallel", type=int, default=1)
+parser.add_argument("-b", type=int, default=512)
+parser.add_argument("--port", type=int, required=True)
+parser.add_argument("--rope-scaling")
+parser.add_argument("--rope-scale")
+parser.add_argument("--yarn-orig-ctx")
+parser.add_argument("--fail-health", action="store_true")
+parser.add_argument("--exit-code", type=int, default=0)
+args, _unknown = parser.parse_known_args()
+
+print(f"fake llama-server starting model={args.m} ctx={args.c} port={args.port}", flush=True)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        if self.path == "/health":
+            if args.fail_health:
+                self.send_response(503)
+                self.end_headers()
+                return
+            body = json.dumps({"status": "ok"}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+        else:
+            self.send_response(404)
+            self.end_headers()
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", 0))
+        payload = json.loads(self.rfile.read(length) or b"{}")
+        if self.path == "/v1/chat/completions":
+            if payload.get("stream"):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                for word in ["hello", " from", " fake"]:
+                    chunk = {"choices": [{"delta": {"content": word}}]}
+                    self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+                    self.wfile.flush()
+                self.wfile.write(b"data: [DONE]\n\n")
+            else:
+                body = json.dumps(
+                    {
+                        "choices": [
+                            {"message": {"role": "assistant", "content": "hello from fake"}}
+                        ],
+                        "usage": {"prompt_tokens": 3, "completion_tokens": 3},
+                        "model": args.m,
+                    }
+                ).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+        else:
+            self.send_response(404)
+            self.end_headers()
+
+
+class ReusableTCPServer(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+server = ReusableTCPServer(("127.0.0.1", args.port), Handler)
+
+
+def _shutdown(*_a):
+    threading.Thread(target=server.shutdown, daemon=True).start()
+
+
+signal.signal(signal.SIGTERM, _shutdown)
+signal.signal(signal.SIGINT, _shutdown)
+print("ready", flush=True)
+server.serve_forever()
+sys.exit(args.exit_code)

@@ -1,0 +1,18 @@
+[Unit]
+Description=Security Web Scraper
+After=network.target llama-server.service
+
+[Service]
+Type=simple
+User=x-nch
+WorkingDirectory=/home/x-nch/models/security-node-a
+Environment=PATH=/home/x-nch/models/security-node-a/.venv/bin:/home/x-nch/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/home/x-nch/models/security-node-a/.venv/bin/uvicorn scraping_service:app --host 0.0.0.0 --port 8082
+
+Restart=on-failure
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

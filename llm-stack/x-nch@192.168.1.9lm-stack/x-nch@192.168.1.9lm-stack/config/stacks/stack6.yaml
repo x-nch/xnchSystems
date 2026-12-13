@@ -1,0 +1,8 @@
+id: 6
+name: agentic
+users: 1
+parallel: 5
+main_ctx: 65536
+agent_ctx: 8192
+models:
+  - {name: coder-14b, ctx: 98304, resident: true}

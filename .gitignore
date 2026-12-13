@@ -38,3 +38,12 @@ SESSIONS
 !web/src/lib/**
 deepseek-harness/
 .terraform/
+
+# nested standalone repo
+/staffd/
+
+# vendored model stacks and upstream checkouts (not part of the product source)
+/agentic-10/
+/tools/llama-cpp/
+/tools/hermes-agent/hermes-agent/
+/tools/hermes-agent/cron/

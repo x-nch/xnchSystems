@@ -1,0 +1,18 @@
+daemon:
+  host: 127.0.0.1
+  port: 8765
+data_dir: ~/.xnch/data/llm-stack
+llama_server: /home/x-nch/llm-stack/vendor/llama.cpp/build/bin/llama-server
+auth:
+  enabled: false
+  username: xnch
+  password: ""
+vram_reserve_gb: 3
+health_timeout_s: 180
+stop_timeout_s: 10
+fallback_model: ornith
+reaper_interval_s: 60
+rag:
+  base_url: http://127.0.0.1:8000
+  k: 8
+  timeout_s: 30

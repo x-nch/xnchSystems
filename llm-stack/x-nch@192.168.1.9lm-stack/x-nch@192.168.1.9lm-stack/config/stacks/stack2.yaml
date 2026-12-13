@@ -1,0 +1,7 @@
+id: 2
+name: max-security
+users: 1
+models:
+  - {name: security, ctx: 131072, resident: true}
+  - {name: uitars, ctx: 8192}
+  - {name: ornith, ctx: 16384}
