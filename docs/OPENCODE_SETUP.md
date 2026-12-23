@@ -57,8 +57,8 @@ On **i7**, create `/home/x-nch/.openclaw/i7.env`:
 sshpass -p xnch ssh -o StrictHostKeyChecking=no x-nch@localhost "
   mkdir -p ~/.openclaw
   cat > ~/.openclaw/i7.env << 'EOF'
-LITELLM_API_KEY=df4d178833bb37cac13628dcf2ce970e5d98e298f1c53eed8baadfe8e505b91d
-AGENTMEMORY_SECRET=8244db5525f0064abe0bd03eb7f73fea38408270dcfa991cffde1d66b72c4037
+LITELLM_API_KEY=${LITELLM_API_KEY:?set LITELLM_API_KEY}
+AGENTMEMORY_SECRET=${AGENTMEMORY_SECRET:?set AGENTMEMORY_SECRET}
 EOF
   chmod 600 ~/.openclaw/i7.env
 "

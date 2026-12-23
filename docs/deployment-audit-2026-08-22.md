@@ -103,7 +103,7 @@ Cross-node reality check:
 
 CRITICAL (rotate + purge from history; report-and-stop observed):
 
-1. `infra/k8s/secrets-create.sh:7-15` — literal values committed: postgres password `e369ee62…`, xnch auth_secret `52b31c9d…`, Langfuse nextauth_secret + salt, LiteLLM master_key `df4d178833bb37cac13628dcf2ce970e5d98e298f1c53eed8baadfe8e505b91d`.
+1. `infra/k8s/secrets-create.sh:7-15` — literal values committed: postgres password `e369ee62…`, xnch auth_secret `52b31c9d…`, Langfuse nextauth_secret + salt, LiteLLM master_key `[REDACTED]`.
 2. `infra/openclaw/claude-code-agentmemory.env:2-3` — tracked in git with real values: `AGENTMEMORY_SECRET=8244db55…`, `LITELLM_API_KEY=df4d1788…` — **identical to the LiteLLM master key above**, confirming both are live credentials. This file slipped past `.gitignore` because it matches neither `.env` nor `.env.*` (needs a `*.env` pattern).
 
 Related exposure (same theme):

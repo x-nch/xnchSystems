@@ -100,7 +100,7 @@ Execute a dual-node K3s homelab setup on i7 gate7 (master) and i9 xnch-core (wor
 4. **Phase 8f** — When Telegram bot token is ready, run `openclaw channels add` on i7
 
 ## Critical Context
-- Secret values: `POSTGRES_PASS=e369ee6226bca8f4d9db2bea70687d85ec6f318643a1dff0813c79bb11bfabbf`, `LITELLM_KEY=df4d178833bb37cac13628dcf2ce970e5d98e298f1c53eed8baadfe8e505b91d`, `AGENTMEMORY_SECRET=8244db5525f0064abe0bd03eb7f73fea38408270dcfa991cffde1d66b72c4037`
+- Secret values: `POSTGRES_PASS=[REDACTED]`, `LITELLM_KEY=[REDACTED]`, `AGENTMEMORY_SECRET=[REDACTED]`
 - OpenClaw i7: binary at `/home/x-nch/.npm-global/bin/openclaw`, config at `~/.openclaw/config.yaml`, systemd service `openclaw-i7.service`
 - nexi image built with `COPY xnch/` fix — both `nexi` and `xnch` Python packages installed via `pip install -e`
 - vllm endpoint: K8s service `vllm-gemma4:8000` → Endpoints `192.168.50.2:8080` (i9 llama-server)
@@ -245,7 +245,7 @@ Execute a dual-node K3s homelab setup on i7 gate7 (master) and i9 xnch-core (wor
 3. **Phase 8f** — When Telegram bot token is ready, run `openclaw channels add` on i7
 
 ## Critical Context
-- Secret values: `POSTGRES_PASS=e369ee6226bca8f4d9db2bea70687d85ec6f318643a1dff0813c79bb11bfabbf`, `LITELLM_KEY=df4d178833bb37cac13628dcf2ce970e5d98e298f1c53eed8baadfe8e505b91d`, `AGENTMEMORY_SECRET=8244db5525f0064abe0bd03eb7f73fea38408270dcfa991cffde1d66b72c4037`
+- Secret values: `POSTGRES_PASS=[REDACTED]`, `LITELLM_KEY=[REDACTED]`, `AGENTMEMORY_SECRET=[REDACTED]`
 - OpenClaw i7: binary at `/home/x-nch/.npm-global/bin/openclaw`, config at `~/.openclaw/config.yaml`, systemd service `openclaw-i7.service`
 - nexi image built with `COPY xnch/` fix — both `nexi` and `xnch` Python packages installed via `pip install -e`
 - vllm endpoint: K8s service `vllm-gemma4:8000` → Endpoints `192.168.50.2:8080` (i9 llama-server)
@@ -2848,7 +2848,7 @@ Let me check the secrets file and also look for the agentmemory MCP config on th
 
 **Output:**
 ```
-15:kubectl create secret generic agentmemory-secret -n $NS --dry-run=client -o yaml   --from-literal=secret=8244db5525f0064abe0bd03eb7f73fea38408270dcfa991cffde1d66b72c4037   --from-literal=litellm_key=df4d178833bb37cac13628dcf2ce970e5d98e298f1c53eed8baadfe8e505b91d | kubectl apply -f -
+15:kubectl create secret generic agentmemory-secret -n $NS --dry-run=client -o yaml   --from-literal=secret=[REDACTED]   --from-literal=litellm_key=[REDACTED] | kubectl apply -f -
 
 ```
 
@@ -2888,8 +2888,8 @@ xnch-deployment.yaml
 <type>file</type>
 <content>
 1: # Source this before running Claude Code / OpenCode
-2: export AGENTMEMORY_SECRET=8244db5525f0064abe0bd03eb7f73fea38408270dcfa991cffde1d66b72c4037
-3: export LITELLM_API_KEY=df4d178833bb37cac13628dcf2ce970e5d98e298f1c53eed8baadfe8e505b91d
+2: export AGENTMEMORY_SECRET=[REDACTED]
+3: export LITELLM_API_KEY=[REDACTED]
 
 (End of file - total 3 lines)
 </content>
@@ -3506,7 +3506,7 @@ So `OPENAI_BASE_URL` just needs to point to any OpenAI-compatible endpoint. `lit
 
 But let me also consider: should we use `litellm:4000/v1` or `http://litellm:4000/v1`? The III engine likely expects an OpenAI-compatible base URL which should include the scheme. Let me use `http://litellm:4000/v1`.
 
-Also, I should consider the `AGENTMEMORY_SECRET` — this is used for the MCP server to authenticate. The secret in `secrets-create.sh` is `8244db5525f0064abe0bd03eb7f73fea38408270dcfa991cffde1d66b72c4037`.
+Also, I should consider the `AGENTMEMORY_SECRET` — this is used for the MCP server to authenticate. The secret in `secrets-create.sh` is `[REDACTED]`.
 
 Let me first check if the secret was already applied, then create and deploy the manifests.
 
@@ -6416,7 +6416,8 @@ Wait, but the same issue would apply to all NodePorts. Let me check if other Nod
 * IPv4: 127.0.0.1
   % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
                                  Dload  Upload   Total   Spent    Left  Speed
-  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0*   Trying [::1]:30800...
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0*   Trying [::1]:30800...
 * connect to ::1 port 30800 from ::1 port 47192 failed: Connection refused
 *   Trying 127.0.0.1:30800...
 * Connected to localhost (127.0.0.1) port 30800
@@ -6429,7 +6430,8 @@ Wait, but the same issue would apply to all NodePorts. Let me check if other Nod
 ===XNCH NODEPORT===
   % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
                                  Dload  Upload   Total   Spent    Left  Speed
-  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0*   Trying 192.168.1.11:30800...
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0*   Trying 192.168.1.11:30800...
 * Connected to 192.168.1.11 (192.168.1.11) port 30800
 > GET /health HTTP/1.1
 > Host: 192.168.1.11:30800
@@ -7150,7 +7152,7 @@ Execute a dual-node K3s homelab on i7 gate7 (master) and i9 xnch-core (worker) w
 4. **Zep** — Investigate remaining `CrashLoopBackOff` after tiktoken fix
 
 ## Critical Context
-- Secret values: `POSTGRES_PASS=e369ee6226bca8f4d9db2bea70687d85ec6f318643a1dff0813c79bb11bfabbf`, `LITELLM_KEY=df4d178833bb37cac13628dcf2ce970e5d98e298f1c53eed8baadfe8e505b91d`, `AGENTMEMORY_SECRET=8244db5525f0064abe0bd03eb7f73fea38408270dcfa991cffde1d66b72c4037`
+- Secret values: `POSTGRES_PASS=[REDACTED]`, `LITELLM_KEY=[REDACTED]`, `AGENTMEMORY_SECRET=[REDACTED]`
 - OpenClaw i7: binary at `/home/x-nch/.npm-global/bin/openclaw`, config at `~/.openclaw/config.yaml`, systemd service `openclaw-i7.service`, active (running)
 - nexi image built with `COPY xnch/` fix
 - vllm endpoint: K8s service `vllm-gemma4:8000` → Endpoints `192.168.50.2:8080` (i9 llama-server)
