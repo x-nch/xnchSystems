@@ -1,0 +1,14 @@
+[extend]
+useDefault = true
+
+[allowlist]
+regexes = [
+  '''sk_xnch_example''',      # docs/reference/api/auth.md placeholders
+  '''Bearer \$T''',            # shell variable in plan doc
+  '''supersecretvalue123''',  # ragd test fixture
+  '''api\.example\.com''',     # api-documenter example
+]
+paths = [
+  '''agentic-10/.*\.i18n\.yaml''',
+  '''tools/llama-cpp/.*''',
+]
