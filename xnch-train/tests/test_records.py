@@ -64,3 +64,21 @@ def test_jsonl_is_line_delimited_json(tmp_path: Path) -> None:
     payload = json.loads(lines[0])
     assert payload["source"] == "verdict"
     assert payload["scrub_status"] == "raw"
+
+
+from xnch_train.models.records import RecordSource, TrainingRecord
+
+
+def test_new_record_sources_exist() -> None:
+    assert RecordSource.SESSION == "session"
+    assert RecordSource.DOC == "doc"
+    assert RecordSource.CODE == "code"
+
+
+def test_source_detail_defaults_empty_and_roundtrips() -> None:
+    rec = TrainingRecord(trace_id="t1", ts="2026-12-23T00:00:00Z", source=RecordSource.DOC, output="hi")
+    assert rec.source_detail == ""
+    again = TrainingRecord.model_validate_json(rec.model_dump_json())
+    assert again.source_detail == ""
+    detailed = rec.model_copy(update={"source_detail": "docs/brief.md"})
+    assert TrainingRecord.model_validate_json(detailed.model_dump_json()).source_detail == "docs/brief.md"

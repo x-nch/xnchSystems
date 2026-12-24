@@ -36,6 +36,17 @@ gate whenever both reports carry them. Suite files built from traces carry raw
 local content (real email and calendar text), so they must stay local: they are
 gitignored under `suites/`.
 
+### Fleet text collection
+
+    xtrain collect --out ./datasets/collected-1 --sources all \
+        --remote node-b:~/xtrain-data [--keep-staging] [--keep-local]
+
+Harvests opencode sessions, staffd jobs, CoS docs, monorepo code and node-a
+extras; scrubs everything locally, writes a signed dataset, rsyncs it to the
+remote and prunes staging. Local roots are overridable with
+`XTRAIN_COLLECT_*` env vars (see `collect` command help). Secrets are never
+read: opencode is read through its session/message/part tables only.
+
 ## Install & run
 
 ```bash

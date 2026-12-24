@@ -1,11 +1,18 @@
 """xnch-train CLI — extract, validate-dataset, suite, baseline, cycle."""
 import asyncio
+import json
+import logging
 import os
+import subprocess
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Optional
 
 import typer
 
+from .collect.harvest import harvest_code, harvest_docs, harvest_nodea, harvest_opencode, harvest_staffd
+from .collect.pipeline import build_dataset, cap_records, dedup_records, filter_records, transfer_and_prune
 from .config import XtrainSettings
 from .evalharness.client import ModelClient
 from .evalharness.runner import BaselineReport
@@ -20,6 +27,8 @@ from .train.goal import GoalClient
 from .train.promote import promote
 
 app = typer.Typer(help="xnch-train Phase 0: data pipeline + eval harness")
+
+logger = logging.getLogger(__name__)
 
 
 @app.command("validate-dataset")
@@ -221,6 +230,87 @@ def promote_cmd(
         current_link=current_link,
     )
     typer.echo(f"promoted {checkpoint_id}")
+
+
+_SOURCE_NAMES = ("mac_opencode", "mac_staffd", "mac_docs", "mono_code", "nodea_extra")
+_CODE_EXTENSIONS = frozenset({".py", ".ts", ".tsx", ".js", ".md", ".sh", ".yaml", ".yml", ".json", ".toml"})
+
+
+def _env_path(name: str, default: str) -> Path:
+    return Path(os.environ.get(name, default)).expanduser()
+
+
+def _ssh_runner(cmd: list[str]) -> str:
+    return subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=120).stdout
+
+
+def _harvest_safe(name: str, fn: Callable[[], list]) -> list:
+    """Run one harvester; a failed source warns and yields nothing instead of aborting."""
+    try:
+        return fn()
+    except Exception as exc:
+        logger.warning("harvest source %s failed: %s", name, exc)
+        return []
+
+
+@app.command("collect")
+def collect_cmd(
+    out: Annotated[Path, typer.Option(help="Output dataset directory")],
+    sources: Annotated[str, typer.Option(help="Comma list or 'all'")] = "all",
+    max_total_mb: Annotated[int, typer.Option()] = 250,
+    keep_staging: Annotated[bool, typer.Option()] = False,
+    keep_local: Annotated[bool, typer.Option()] = True,
+    remote: Annotated[str, typer.Option(help="rsync target, e.g. node-b:~/xtrain-data")] = "",
+    no_transfer: Annotated[bool, typer.Option()] = False,
+) -> None:
+    """Harvest fleet text sources into a scrubbed dataset, then transfer it."""
+    settings = XtrainSettings()
+    wanted = set(_SOURCE_NAMES) if sources == "all" else {s.strip() for s in sources.split(",")}
+    unknown = wanted - set(_SOURCE_NAMES)
+    if unknown:
+        typer.echo(f"unknown source(s): {', '.join(sorted(unknown))}", err=True)
+        raise typer.Exit(code=2)
+    staging = _env_path("XTRAIN_COLLECT_STAGING", str(Path.home() / ".xnch/chief-of-staff/state/dataset-staging")) / str(int(time.time()))
+    staging.mkdir(parents=True, exist_ok=True)
+    records: list[TrainingRecord] = []
+    if "mac_opencode" in wanted:
+        opencode_db = _env_path("XTRAIN_COLLECT_OPENCODE_DB", "~/.local/share/opencode/opencode.db")
+        records += _harvest_safe("mac_opencode", lambda: harvest_opencode(opencode_db))
+    if "mac_staffd" in wanted:
+        staffd_db = _env_path("XTRAIN_COLLECT_STAFFD_DB", "~/.xnch/chief-of-staff/state/jobs.db")
+        records += _harvest_safe("mac_staffd", lambda: harvest_staffd(staffd_db, workspace=staffd_db.parent.parent))
+    if "mac_docs" in wanted:
+        docs_root = _env_path("XTRAIN_COLLECT_DOCS_ROOT", "~/.xnch/chief-of-staff")
+        records += _harvest_safe("mac_docs", lambda: harvest_docs(docs_root))
+    if "mono_code" in wanted:
+        code_root = _env_path("XTRAIN_COLLECT_CODE_ROOT", "~/xnchSystems")
+        records += _harvest_safe("mono_code", lambda: harvest_code(code_root, extensions=_CODE_EXTENSIONS))
+    if "nodea_extra" in wanted:
+        nodea_host = os.environ.get("XTRAIN_COLLECT_NODEA_HOST", "192.168.1.10")
+        nodea_dir = os.environ.get("XTRAIN_COLLECT_NODEA_DIR", "/home/x-nch/dev")
+        records += _harvest_safe(
+            "nodea_extra", lambda: harvest_nodea(_ssh_runner, host=nodea_host, remote_dir=nodea_dir)
+        )
+    records = cap_records(dedup_records(filter_records(records)), max_total_mb=max_total_mb)
+    dataset = build_dataset(
+        records, out, signoff_secret=settings.pseudonymize_secret, scrub_key=settings.pseudonymize_key()
+    )
+    by_source: dict[str, int] = {}
+    for record in records:
+        by_source[record.source.value] = by_source.get(record.source.value, 0) + 1
+    (out / "collect_report.json").write_text(json.dumps({"by_source": by_source, "total": len(records)}, indent=2) + "\n")
+    typer.echo(f"wrote {len(records)} records -> {dataset}")
+    if remote and not no_transfer:
+        transfer_and_prune(
+            dataset, remote=remote, staging=staging,
+            runner=lambda cmd: subprocess.run(cmd, check=False).returncode,
+            keep_staging=keep_staging,
+        )
+        typer.echo(f"transferred to {remote}")
+        if not keep_local:
+            import shutil
+
+            shutil.rmtree(dataset, ignore_errors=True)
 
 
 if __name__ == "__main__":

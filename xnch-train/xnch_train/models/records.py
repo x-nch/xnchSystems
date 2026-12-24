@@ -19,6 +19,9 @@ class RecordSource(StrEnum):
     VERDICT = "verdict"
     CORRECTION = "correction"
     OUTCOME = "outcome"
+    SESSION = "session"
+    DOC = "doc"
+    CODE = "code"
 
 
 class VerdictKind(StrEnum):
@@ -49,6 +52,7 @@ class TrainingRecord(BaseModel):
     outcome: OutcomeKind | None = None
     verdict: VerdictKind | None = None
     corrects_decision_id: str = ""
+    source_detail: str = ""
     scrub_status: ScrubStatus = ScrubStatus.RAW
 
 
