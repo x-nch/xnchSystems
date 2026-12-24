@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 
 _DEFAULT_R = 16
 _DEFAULT_EPOCHS = 1
+_DEFAULT_LR = 2e-4
 _ATTN_MODULES = ["q_proj", "k_proj", "v_proj", "o_proj"]
 
 
@@ -49,6 +50,43 @@ def _record_text(line: str) -> str:
     return str(obj.get("text") or obj.get("output") or "")
 
 
+_EVAL_MIN_RECORDS = 10
+
+
+def _clean_texts(lines: list[str]) -> list[str]:
+    """Record lines -> non-empty training texts."""
+    return [text for line in lines if (text := _record_text(line))]
+
+
+def _split_records(
+    texts: list[str], eval_fraction: float = 0.1
+) -> tuple[list[str], list[str]]:
+    """Deterministic train/eval split: the tail slice goes to eval.
+
+    Eval stays empty below ``_EVAL_MIN_RECORDS`` so tiny datasets never
+    lose their train set.
+    """
+    if len(texts) < _EVAL_MIN_RECORDS or eval_fraction <= 0:
+        return texts, []
+    n_eval = max(1, int(len(texts) * eval_fraction))
+    return texts[:-n_eval], texts[-n_eval:]
+
+
+def _training_kwargs(out_dir: Path, epochs: int, has_eval: bool) -> dict:
+    """TrainingArguments kwargs, kept pure so they are testable without a GPU."""
+    return {
+        "output_dir": str(out_dir),
+        "num_train_epochs": epochs,
+        "per_device_train_batch_size": 1,
+        "gradient_checkpointing": True,
+        "optim": "paged_adamw_8bit",
+        "logging_steps": 10,
+        "learning_rate": _DEFAULT_LR,
+        "bf16": True,
+        "evaluation_strategy": "epoch" if has_eval else "no",
+    }
+
+
 def _fake_sft(base_model: str, dataset_dir: Path, out_dir: Path, r: int) -> SftResult:
     adapter = out_dir / "adapter"
     adapter.mkdir(parents=True, exist_ok=True)
@@ -73,7 +111,8 @@ def run_sft(
     if fake:
         return _fake_sft(base_model, dataset_dir, out_dir, r)
     # NOTE: real path imports torch/peft/trl lazily so unit tests never import them.
-    from peft import LoraConfig  # type: ignore
+    import torch  # type: ignore
+    from peft import LoraConfig, prepare_model_for_kbit_training  # type: ignore
     from transformers import (  # type: ignore
         AutoModelForCausalLM,
         AutoTokenizer,
@@ -86,6 +125,7 @@ def run_sft(
         load_in_4bit=True,
         bnb_4bit_quant_type="nf4",
         bnb_4bit_use_double_quant=True,
+        bnb_4bit_compute_dtype=torch.bfloat16,
     )
     model = AutoModelForCausalLM.from_pretrained(
         base_model,
@@ -94,6 +134,9 @@ def run_sft(
         trust_remote_code=True,
     )
     tokenizer = AutoTokenizer.from_pretrained(base_model, trust_remote_code=True)
+    if tokenizer.pad_token is None:
+        tokenizer.pad_token = tokenizer.eos_token
+    model = prepare_model_for_kbit_training(model)
     lora_config = LoraConfig(
         r=r,
         lora_alpha=r * 2,
@@ -102,27 +145,32 @@ def run_sft(
         bias="none",
         task_type="CAUSAL_LM",
     )
-    train_dataset = [{"text": _record_text(line)} for line in records]
+    texts = _clean_texts(records)
+    train_texts, eval_texts = _split_records(texts)
+    train_dataset = [{"text": text} for text in train_texts]
+    eval_dataset = [{"text": text} for text in eval_texts] or None
     trainer = SFTTrainer(
         model=model,
         tokenizer=tokenizer,
-        args=TrainingArguments(
-            output_dir=str(out_dir),
-            num_train_epochs=epochs,
-            per_device_train_batch_size=1,
-            gradient_checkpointing=True,
-            optim="paged_adamw_8bit",
-            logging_steps=10,
-        ),
+        args=TrainingArguments(**_training_kwargs(out_dir, epochs, eval_dataset is not None)),
         train_dataset=train_dataset,
+        eval_dataset=eval_dataset,
         peft_config=lora_config,
         max_seq_length=2048,
         dataset_text_field="text",
     )
     result = trainer.train()
     final_loss = float(result.training_loss) if getattr(result, "training_loss", None) is not None else 0.0
+    metrics = {"train_loss": final_loss}
+    eval_losses = [
+        entry["eval_loss"]
+        for entry in getattr(getattr(trainer, "state", None), "log_history", [])
+        if "eval_loss" in entry
+    ]
+    if eval_losses:
+        metrics["eval_loss"] = float(eval_losses[-1])
     trainer.save_model(out_dir / "adapter")
-    return SftResult(adapter_dir=out_dir / "adapter", metrics={"train_loss": final_loss})
+    return SftResult(adapter_dir=out_dir / "adapter", metrics=metrics)
 
 
 def _build_cli_parser() -> argparse.ArgumentParser:

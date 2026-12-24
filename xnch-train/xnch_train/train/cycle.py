@@ -14,6 +14,8 @@ import argparse
 import datetime
 import logging
 import os
+import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 try:
@@ -28,12 +30,24 @@ from .goal import GoalClient, claim_goal, emit_promotion_proposal
 from .merge import merge_and_requant
 from .qlora import run_sft
 from .registry import CheckpointRegistry
+from ..evalharness.runner import BaselineReport
+from ..gate.promotion_gate import GateDecision, evaluate_candidate
 
 logger = logging.getLogger(__name__)
 
 _XTRAIN_BASE_URL_ENV = "XTRAIN_XNCH_BASE_URL"
 _DEFAULT_BASE_URL = "http://localhost:8080"
 _LOCK_NAME = ".cycle.lock"
+_GPU_MIN_FREE_ENV = "XTRAIN_GPU_MIN_FREE_MIB"
+_DEFAULT_GPU_MIN_FREE_MIB = 2048
+_GATE_EPSILON_ENV = "XTRAIN_GATE_EPSILON"
+_SERVING_BOUND_ENV = "XTRAIN_SERVING_REGRESSION_BOUND_PCT"
+_DEFAULT_GATE_EPSILON = 0.02
+_DEFAULT_SERVING_BOUND_PCT = 10.0
+
+
+def _load_report(path: Path) -> BaselineReport:
+    return BaselineReport.model_validate_json(path.read_text(encoding="utf-8"))
 
 
 def run_cycle(
@@ -44,6 +58,8 @@ def run_cycle(
     out_dir: Path,
     goal_id: str | None = None,
     autonomous: bool = False,
+    baseline_report: Path | None = None,
+    candidate_report: Path | None = None,
 ) -> str | None:
     """Run one training cycle (Train → Merge → Register → Propose).
 
@@ -53,6 +69,8 @@ def run_cycle(
     """
     lock = _acquire_lock(out_dir)
     try:
+        if not _check_gpu_headroom():
+            return None
         ckpt_id: str | None = None
         merged: Path | None = None
         try:
@@ -84,6 +102,24 @@ def run_cycle(
             reg = CheckpointRegistry(out_dir / "registry.sqlite")
             reg.register(ckpt_id, merged, datetime.date.today().isoformat())
 
+            gate: GateDecision | None = None
+            if baseline_report is not None and candidate_report is not None:
+                gate = evaluate_candidate(
+                    _load_report(baseline_report),
+                    _load_report(candidate_report),
+                    epsilon=float(os.environ.get(_GATE_EPSILON_ENV, _DEFAULT_GATE_EPSILON)),
+                    serving_bound_pct=float(
+                        os.environ.get(_SERVING_BOUND_ENV, _DEFAULT_SERVING_BOUND_PCT)
+                    ),
+                    checkpoint_id=ckpt_id,
+                )
+                (out_dir / "report.json").write_text(
+                    gate.model_dump_json(indent=2) + "\n", encoding="utf-8"
+                )
+            if gate is not None and not gate.eligible:
+                logger.warning("gate rejected promotion: %s", gate.reasons)
+                return ckpt_id
+
             emit_promotion_proposal(
                 client,
                 {
@@ -91,6 +127,7 @@ def run_cycle(
                     "checkpoint_id": ckpt_id,
                     "goal_id": goal_id,
                     "source": "xnch-train.cycle",
+                    "gate": gate.model_dump(mode="json") if gate is not None else None,
                 },
             )
             return ckpt_id
@@ -144,6 +181,43 @@ def _release_lock(lock: tuple[Path, object]) -> None:
         pass
 
 
+def _gpu_free_mib(
+    runner: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+) -> int | None:
+    """Free VRAM in MiB, or None when no GPU/nvidia-smi is available."""
+    try:
+        proc = runner(
+            ["nvidia-smi", "--query-gpu=memory.total,memory.used",
+             "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, check=True,
+        )
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        return None
+    first = (proc.stdout or "").strip().splitlines()
+    if not first:
+        return None
+    total, used = (int(part) for part in first[0].split(",")[:2])
+    return total - used
+
+
+def _check_gpu_headroom(min_free_mib: int | None = None) -> bool:
+    """True when no GPU is detectable (dev) or free VRAM meets the floor."""
+    want = (
+        min_free_mib
+        if min_free_mib is not None
+        else int(os.environ.get(_GPU_MIN_FREE_ENV, _DEFAULT_GPU_MIN_FREE_MIB))
+    )
+    free = _gpu_free_mib()
+    if free is None:
+        return True
+    if free < want:
+        logger.warning(
+            "GPU headroom %d MiB below required %d MiB; refusing cycle", free, want
+        )
+        return False
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint: `python -m xnch_train.train.cycle %i`.
 
@@ -159,6 +233,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--autonomous", action="store_true", help="Skip Goal claim (manual mode)."
     )
+    parser.add_argument("--baseline-report", type=Path, default=None, help="Incumbent BaselineReport JSON.")
+    parser.add_argument("--candidate-report", type=Path, default=None, help="Candidate BaselineReport JSON.")
     args = parser.parse_args(argv)
 
     client = GoalClient(
@@ -171,6 +247,8 @@ def main(argv: list[str] | None = None) -> int:
         out_dir=args.out,
         goal_id=args.goal_id,
         autonomous=args.autonomous,
+        baseline_report=args.baseline_report,
+        candidate_report=args.candidate_report,
     )
     if result is None:
         print("no goal")

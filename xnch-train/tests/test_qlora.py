@@ -60,3 +60,45 @@ def test_record_text_falls_back_to_output() -> None:
 def test_record_text_tolerates_malformed_line() -> None:
     assert _record_text("not json at all") == ""
     assert _record_text('{"no":"text key here"}') == ""
+
+
+from xnch_train.train.qlora import _clean_texts, _split_records
+
+
+def test_clean_texts_drops_empty_and_malformed() -> None:
+    lines = ['{"text": "a"}', "not json", '{"output": "b"}', '{"text": ""}']
+    assert _clean_texts(lines) == ["a", "b"]
+
+
+def test_split_records_small_dataset_keeps_all_in_train() -> None:
+    texts = [f"t{i}" for i in range(9)]
+    assert _split_records(texts) == (texts, [])
+
+
+def test_split_records_tail_slice_is_eval() -> None:
+    texts = [f"t{i}" for i in range(10)]
+    train, ev = _split_records(texts, eval_fraction=0.2)
+    assert train == texts[:8]
+    assert ev == texts[8:]
+
+
+def test_split_records_zero_fraction_disables_eval() -> None:
+    texts = [f"t{i}" for i in range(20)]
+    assert _split_records(texts, eval_fraction=0) == (texts, [])
+
+
+from pathlib import Path
+
+from xnch_train.train.qlora import _DEFAULT_LR, _training_kwargs
+
+
+def test_training_kwargs_without_eval() -> None:
+    kw = _training_kwargs(Path("/tmp/out"), epochs=2, has_eval=False)
+    assert kw["num_train_epochs"] == 2
+    assert kw["learning_rate"] == _DEFAULT_LR
+    assert kw["bf16"] is True
+    assert kw["evaluation_strategy"] == "no"
+
+
+def test_training_kwargs_with_eval() -> None:
+    assert _training_kwargs(Path("/tmp/out"), epochs=1, has_eval=True)["evaluation_strategy"] == "epoch"
