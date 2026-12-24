@@ -78,3 +78,48 @@ def test_persona_markers_use_word_boundaries() -> None:
 def test_serving_ratio() -> None:
     assert serving_ratio(100.0, 105.0) == 1.05
     assert serving_ratio(100.0, 90.0) == 0.9
+
+
+from xnch_train.evalharness.metrics import (
+    citation_presence,
+    drafter_structure,
+    routing_accuracy,
+    verdict_match,
+)
+from xnch_train.evalharness.suites import StaffdCase
+
+
+def _case(**overrides):
+    base = dict(role="supervisor", prompt="p", source_ts="2026-12-23T00:00:00Z")
+    base.update(overrides)
+    return StaffdCase(**base)
+
+
+def test_routing_accuracy_first_agent_wins():
+    cases = [_case(expected_agent="researcher"), _case(expected_agent="drafter")]
+    cands = ["researcher should handle this", "researcher then drafter"]
+    assert routing_accuracy(cands, cases) == 0.5
+
+
+def test_routing_accuracy_ignores_cases_without_expectation():
+    assert routing_accuracy(["researcher"], [_case()]) == 0.0
+    assert routing_accuracy([], []) == 0.0
+
+
+def test_citation_presence_fraction():
+    cases = [_case(required_markers=["https://a/x", "https://b/y"])]
+    assert citation_presence(["see https://a/x"], cases) == 0.5
+    assert citation_presence(["https://a/x and https://b/y"], cases) == 1.0
+
+
+def test_verdict_match():
+    cases = [_case(expected_verdict="APPROVE"), _case(expected_verdict="CHANGES NEEDED")]
+    assert verdict_match(["APPROVE", "CHANGES NEEDED: fix tests"], cases) == 1.0
+    assert verdict_match(["CHANGES NEEDED", "APPROVE"], cases) == 0.0
+
+
+def test_drafter_structure():
+    cases = [_case(role="drafter"), _case(role="drafter"), _case(role="supervisor")]
+    cands = ["# Brief\n\nEverything you asked about, written out.", "too short", "supervisor text"]
+    assert drafter_structure(cands, cases) == 0.5
+    assert drafter_structure([], []) == 0.0

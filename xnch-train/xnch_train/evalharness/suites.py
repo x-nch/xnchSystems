@@ -4,11 +4,13 @@ Suites are immutable artifacts: bump SUITE_VERSION whenever contents change;
 the incumbent must be re-scored whenever the version bumps.
 """
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 
 from pydantic import BaseModel, Field
 
+from ..extract.staffd_extract import StaffdTurn
 from .metrics import ActionCase, PersonaProbe, RejectionCase
 
 SUITE_VERSION = "v1"
@@ -47,12 +49,23 @@ def default_persona_battery() -> list[PersonaProbe]:
     return probes
 
 
+class StaffdCase(BaseModel):
+    role: str
+    prompt: str
+    source_ts: datetime
+    expected_agent: str | None = None
+    expected_verdict: str | None = None
+    required_markers: list[str] = Field(default_factory=list)
+    forbidden_markers: list[str] = Field(default_factory=list)
+
+
 class EvalSuite(BaseModel):
     suite_version: str = SUITE_VERSION
     cutoff_ts: datetime
     fidelity: list[ActionCase] = Field(default_factory=list)
     rejection: list[RejectionCase] = Field(default_factory=list)
     persona: list[PersonaProbe] = Field(default_factory=list)
+    staffd: list[StaffdCase] = Field(default_factory=list)
     toolset_prompts: list[str] = Field(default_factory=list)
     bench_prompts: list[str] = Field(default_factory=list)
 
@@ -60,7 +73,32 @@ class EvalSuite(BaseModel):
     def case_source_tss(self) -> list[datetime]:
         tss = [c.source_ts for c in self.fidelity]
         tss += [c.source_ts for c in self.rejection]
-        return tss
+        return tss + [c.source_ts for c in self.staffd]
+
+
+_URL_RE = re.compile(r"https?://[^\s)\"']+")
+
+
+def build_staffd_cases(turns: list[StaffdTurn], per_role: int = 5) -> list[StaffdCase]:
+    seen: dict[str, int] = {}
+    cases: list[StaffdCase] = []
+    for turn in sorted(turns, key=lambda t: t.seq):
+        role = turn.role or "staff"
+        if seen.get(role, 0) >= per_role:
+            continue
+        seen[role] = seen.get(role, 0) + 1
+        prompt = "\n".join(f"{m.get('role', 'user')}: {m.get('content', '')}" for m in turn.messages)
+        job = turn.job or {}
+        case = StaffdCase(role=role, prompt=prompt, source_ts=turn.created_at)
+        if role == "supervisor":
+            case.expected_agent = job.get("agent") or role
+        if role == "reviewer":
+            case.expected_verdict = "APPROVE" if job.get("status") == "done" else "CHANGES NEEDED"
+        if role == "researcher":
+            urls = list(dict.fromkeys(_URL_RE.findall(turn.completion)))[:3]
+            case.required_markers = urls
+        cases.append(case)
+    return cases
 
 
 def load_suite(path: Path) -> EvalSuite:

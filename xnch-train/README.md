@@ -22,6 +22,20 @@ Nothing raw touches disk: the scrubber pseudonymizes entities with a
 deterministic HMAC key before any write, and datasets are unusable without a
 valid manifest sign-off.
 
+### staffd trace ingestion
+
+`python -m staffd.traces export` (in the staffd repo) writes one JSONL line
+per model turn. Feed it to xnch-train:
+
+    xtrain extract-staffd --traces traces.jsonl --out ./datasets/staffd1 [--delivered-only]
+    xtrain suite-staffd --traces traces.jsonl --out ./suites/staffd.json --per-role 5
+
+The staffd eval suite scores supervisor routing, researcher citations,
+reviewer verdicts and drafter structure, and its metrics join the promotion
+gate whenever both reports carry them. Suite files built from traces carry raw
+local content (real email and calendar text), so they must stay local: they are
+gitignored under `suites/`.
+
 ## Install & run
 
 ```bash

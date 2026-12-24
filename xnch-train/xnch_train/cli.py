@@ -11,6 +11,7 @@ from .evalharness.client import ModelClient
 from .evalharness.runner import BaselineReport
 from .extract.dataset_writer import write_dataset
 from .extract.pg_extract import PgExtractor
+from .extract.staffd_extract import extract_staffd_traces, load_turns
 from .models.manifest import build_scrub_manifest, validate_dataset
 from .models.records import TrainingRecord
 from .scrub.scrubber import Scrubber
@@ -76,6 +77,21 @@ def extract_cmd(
     typer.echo(f"wrote {len(scrubbed)} scrubbed records to {out}; counts={counts}")
 
 
+@app.command("extract-staffd")
+def extract_staffd_cmd(
+    traces: Annotated[Path, typer.Option(help="staffd traces JSONL export")],
+    out: Annotated[Path, typer.Option(help="Output dataset directory")],
+    delivered_only: Annotated[bool, typer.Option()] = False,
+) -> None:
+    """Build a scrubbed dataset from staffd trace exports."""
+    settings = XtrainSettings()
+    records = extract_staffd_traces(traces, delivered_only=delivered_only)
+    scrubbed, counts = Scrubber(settings.pseudonymize_key()).scrub_many(records)
+    manifest = build_scrub_manifest(counts, settings.pseudonymize_secret)
+    path = write_dataset(scrubbed, manifest, out)
+    typer.echo(f"wrote {len(scrubbed)} records -> {path}")
+
+
 @app.command("suite")
 def suite_cmd(
     out: Annotated[Path, typer.Option()],
@@ -97,6 +113,39 @@ def suite_cmd(
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(starter.model_dump_json(indent=2), encoding="utf-8")
     typer.echo(f"wrote starter suite v{starter.suite_version} to {out}")
+
+
+@app.command("suite-staffd")
+def suite_staffd_cmd(
+    traces: Annotated[Path, typer.Option(help="staffd traces JSONL export")],
+    out: Annotated[Path, typer.Option()],
+    per_role: Annotated[int, typer.Option()] = 5,
+    cutoff: Annotated[Optional[str], typer.Option()] = None,
+) -> None:
+    """Write an eval suite of staffd cases (bounded per role) from a trace export."""
+    from datetime import datetime, timezone
+
+    from .evalharness.suites import EvalSuite, build_staffd_cases
+
+    cases = build_staffd_cases(load_turns(traces), per_role=per_role)
+    cutoff_ts = datetime.fromisoformat(cutoff) if cutoff else datetime.now(timezone.utc)
+    if cutoff_ts.tzinfo is None:
+        cutoff_ts = cutoff_ts.replace(tzinfo=timezone.utc)
+    if cases:
+        earliest = min(
+            c.source_ts if c.source_ts.tzinfo is not None
+            else c.source_ts.replace(tzinfo=timezone.utc)
+            for c in cases
+        )
+        if cutoff_ts > earliest:
+            typer.echo(
+                f"warning: cutoff {cutoff_ts.isoformat()} is later than the earliest case"
+                f" timestamp {earliest.isoformat()}; the temporal-split guard will reject"
+                " this suite",
+                err=True,
+            )
+    out.write_text(EvalSuite(cutoff_ts=cutoff_ts, staffd=cases).model_dump_json(indent=2), encoding="utf-8")
+    typer.echo(f"wrote {len(cases)} staffd cases -> {out}")
 
 
 @app.command("baseline")

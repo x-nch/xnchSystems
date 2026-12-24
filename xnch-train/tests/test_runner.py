@@ -40,3 +40,28 @@ async def test_run_baseline_scores_all_five() -> None:
     assert report.tool_call_validity == 1.0
     assert report.latency_p50_ms == 40.0
     assert report.latency_p95_ms == 40.0
+
+
+from xnch_train.evalharness.suites import EvalSuite, StaffdCase
+
+
+async def test_run_baseline_scores_staffd_cases():
+    suite = EvalSuite(
+        cutoff_ts="2026-12-01T00:00:00Z",
+        staffd=[
+            StaffdCase(role="supervisor", prompt="route this", source_ts="2026-12-23T00:00:00Z", expected_agent="researcher"),
+            StaffdCase(role="drafter", prompt="draft this", source_ts="2026-12-23T00:00:00Z"),
+        ],
+    )
+    client = FakeModelClient(["researcher takes it", "# Brief\n\nA complete draft body with enough detail to pass."])
+    report = await run_baseline(client, suite)
+    assert report.routing_accuracy == 1.0
+    assert report.drafter_structure == 1.0
+    assert report.verdict_match is None
+
+
+async def test_run_baseline_without_staffd_leaves_fields_none():
+    suite = EvalSuite(cutoff_ts="2026-12-01T00:00:00Z")
+    report = await run_baseline(FakeModelClient(["x"]), suite)
+    assert report.routing_accuracy is None
+    assert report.drafter_structure is None

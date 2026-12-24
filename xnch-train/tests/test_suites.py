@@ -59,3 +59,48 @@ def test_persona_battery_has_fifty_probes() -> None:
     battery = default_persona_battery()
     assert len(battery) == 50
     assert all(p.required_markers or p.forbidden_markers for p in battery)
+
+
+from xnch_train.evalharness.suites import StaffdCase, build_staffd_cases
+from xnch_train.extract.staffd_extract import StaffdTurn
+
+
+def _turn(**overrides):
+    base = dict(
+        seq=1, job_id="j1", turn=1, role="supervisor",
+        messages=[{"role": "user", "content": "plan my day"}],
+        completion="researcher: check the news",
+        created_at="2026-12-23T04:00:00Z", job={"status": "done", "agent": "researcher"},
+    )
+    base.update(overrides)
+    return StaffdTurn.model_validate(base)
+
+
+def test_build_staffd_cases_groups_and_limits():
+    turns = [
+        _turn(seq=1),
+        _turn(seq=2, turn=2, job={"status": "done", "agent": "drafter"}),
+        _turn(seq=3, turn=3, role="drafter"),
+    ]
+    cases = build_staffd_cases(turns, per_role=1)
+    assert [c.role for c in cases] == ["supervisor", "drafter"]
+    assert cases[0].expected_agent == "researcher"
+    assert cases[0].prompt == "user: plan my day"
+
+
+def test_build_staffd_cases_reviewer_verdict():
+    turns = [_turn(role="reviewer", job={"status": "done"}), _turn(seq=2, role="reviewer", job={"status": "awaiting_approval"})]
+    cases = build_staffd_cases(turns)
+    assert [c.expected_verdict for c in cases] == ["APPROVE", "CHANGES NEEDED"]
+
+
+def test_build_staffd_cases_researcher_markers():
+    turns = [_turn(role="researcher", completion="see https://a.example/x and https://b.example/y and https://a.example/x")]
+    cases = build_staffd_cases(turns)
+    assert cases[0].required_markers == ["https://a.example/x", "https://b.example/y"]
+
+
+def test_eval_suite_includes_staffd_case_ts():
+    case = StaffdCase(role="drafter", prompt="p", source_ts="2026-12-23T05:00:00Z")
+    suite = EvalSuite(cutoff_ts="2026-12-01T00:00:00Z", staffd=[case])
+    assert suite.case_source_tss == [case.source_ts]

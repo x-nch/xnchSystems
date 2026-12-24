@@ -17,6 +17,9 @@ GATED_METRICS: tuple[str, ...] = (
 SCORED_METRICS: tuple[str, ...] = (
     "action_fidelity", "rejection_avoidance", "persona_consistency", "tool_call_validity",
 )
+_OPTIONAL_METRICS: tuple[str, ...] = (
+    "routing_accuracy", "citation_presence", "verdict_match", "drafter_structure",
+)
 
 
 class GateDecision(BaseModel):
@@ -53,6 +56,26 @@ def evaluate_candidate(
             reasons.append(
                 f"metric regression {metric}: drop {drop:.3f} > bound {regression_bound:.3f}"
             )
+    optional: list[str] = []
+    for metric in _OPTIONAL_METRICS:
+        base_val = getattr(baseline, metric)
+        cand_val = getattr(candidate, metric)
+        if base_val is None and cand_val is None:
+            continue
+        if base_val is None or cand_val is None:
+            reasons.append(
+                f"metric {metric}: present in only one report"
+                f" (baseline={base_val} candidate={cand_val});"
+                " regenerate the baseline with the same suite"
+            )
+            continue
+        optional.append(metric)
+        floor = base_val - epsilon
+        if cand_val < floor:
+            reasons.append(
+                f"gated metric {metric}: candidate {cand_val:.3f}"
+                f" < incumbent-floor {floor:.3f}"
+            )
     ratio = serving_ratio(baseline.latency_p95_ms, candidate.latency_p95_ms)
     if ratio > 1 + serving_bound_pct / 100.0:
         reasons.append(
@@ -67,7 +90,7 @@ def evaluate_candidate(
             "incumbent": baseline.checkpoint_id,
             "suite_version": candidate.suite_version,
             "metrics": {
-                m: getattr(candidate, m) for m in SCORED_METRICS
+                m: getattr(candidate, m) for m in (*SCORED_METRICS, *optional)
             } | {"latency_p95_ms": candidate.latency_p95_ms},
             "dry_run": True,
         }

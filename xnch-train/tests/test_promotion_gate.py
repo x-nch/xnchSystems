@@ -1,6 +1,8 @@
 """Dry-run promotion gate — pure comparison, zero side effects."""
 from datetime import UTC, datetime
 
+import pytest
+
 from xnch_train.evalharness.runner import BaselineReport
 from xnch_train.gate.promotion_gate import evaluate_candidate
 
@@ -116,3 +118,64 @@ def test_gate_boundaries_reject_beyond_bounds() -> None:
         serving_bound_pct=10.0, checkpoint_id="c3",
     )
     assert not lat.eligible and any("latency" in r.lower() for r in lat.reasons)
+
+
+from xnch_train.evalharness.runner import BaselineReport
+
+
+def _staffd_report(**overrides):
+    base = dict(
+        checkpoint_id="inc", suite_version="v1", generated_at="2026-12-23T00:00:00Z",
+        action_fidelity=0.9, rejection_avoidance=0.9,
+        persona_consistency=0.9, tool_call_validity=0.9,
+        latency_p50_ms=100.0, latency_p95_ms=110.0,
+    )
+    base.update(overrides)
+    return BaselineReport(**base)
+
+
+def test_staffd_metrics_gated_when_present():
+    base = _staffd_report(routing_accuracy=0.8)
+    cand = _staffd_report(routing_accuracy=0.7)
+    decision = evaluate_candidate(
+        base, cand, epsilon=0.02, serving_bound_pct=10.0, checkpoint_id="c1"
+    )
+    assert decision.eligible is False
+    assert any("routing_accuracy" in reason for reason in decision.reasons)
+
+
+def test_staffd_metrics_skipped_when_absent():
+    decision = evaluate_candidate(
+        _staffd_report(), _staffd_report(), epsilon=0.02, serving_bound_pct=10.0, checkpoint_id="c1"
+    )
+    assert decision.eligible is True
+    assert decision.reasons == []
+
+
+@pytest.mark.parametrize(
+    ("base", "cand"),
+    [
+        ({"routing_accuracy": 0.8}, {}),
+        ({}, {"routing_accuracy": 0.8}),
+    ],
+)
+def test_staffd_metric_present_in_only_one_report_blocks(base, cand):
+    decision = evaluate_candidate(
+        _staffd_report(**base), _staffd_report(**cand),
+        epsilon=0.02, serving_bound_pct=10.0, checkpoint_id="c1",
+    )
+    assert decision.eligible is False
+    assert any(
+        "routing_accuracy" in reason and "only one report" in reason
+        for reason in decision.reasons
+    )
+
+
+def test_staffd_metrics_in_proposal():
+    base = _staffd_report(routing_accuracy=0.8)
+    cand = _staffd_report(routing_accuracy=0.85)
+    decision = evaluate_candidate(
+        base, cand, epsilon=0.02, serving_bound_pct=10.0, checkpoint_id="c1"
+    )
+    assert decision.eligible is True
+    assert decision.proposal["metrics"]["routing_accuracy"] == 0.85

@@ -6,11 +6,14 @@ ratio (candidate/baseline) that the gate compares against its bound.
 import json
 import re
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field
 
 from .qwen3xml import parse_tool_calls
+
+if TYPE_CHECKING:
+    from .suites import StaffdCase
 
 _JSON_OBJ: re.Pattern[str] = re.compile(r"\{.*\}", re.DOTALL)
 
@@ -144,3 +147,54 @@ def serving_ratio(baseline_ms: float, candidate_ms: float) -> float:
     if baseline_ms <= 0:
         return float("inf")
     return candidate_ms / baseline_ms
+
+
+_STAFF_AGENTS = ("supervisor", "ops", "researcher", "drafter", "executor", "reviewer", "planner", "post-ideator", "assistant")
+
+
+def _first_agent(text: str) -> str | None:
+    best: tuple[int, str] | None = None
+    for agent in _STAFF_AGENTS:
+        match = re.search(rf"\b{re.escape(agent)}\b", text, re.IGNORECASE)
+        if match and (best is None or match.start() < best[0]):
+            best = (match.start(), agent)
+    return best[1] if best else None
+
+
+def routing_accuracy(candidates: list[str], cases: list["StaffdCase"]) -> float:
+    scored = [(c, case) for c, case in zip(candidates, cases, strict=False) if case.expected_agent]
+    if not scored:
+        return 0.0
+    hits = sum(1 for cand, case in scored if _first_agent(cand) == case.expected_agent)
+    return hits / len(scored)
+
+
+def citation_presence(candidates: list[str], cases: list["StaffdCase"]) -> float:
+    scored = [(c, case) for c, case in zip(candidates, cases, strict=False) if case.required_markers]
+    if not scored:
+        return 0.0
+    total = 0.0
+    for cand, case in scored:
+        total += sum(1 for marker in case.required_markers if marker in cand) / len(case.required_markers)
+    return total / len(scored)
+
+
+def verdict_match(candidates: list[str], cases: list["StaffdCase"]) -> float:
+    scored = [(c, case) for c, case in zip(candidates, cases, strict=False) if case.expected_verdict]
+    if not scored:
+        return 0.0
+    hits = 0
+    for cand, case in scored:
+        text = cand.upper()
+        got = "CHANGES NEEDED" if "CHANGES NEEDED" in text else ("APPROVE" if "APPROVE" in text else "")
+        if got == case.expected_verdict:
+            hits += 1
+    return hits / len(scored)
+
+
+def drafter_structure(candidates: list[str], cases: list["StaffdCase"]) -> float:
+    scored = [c for c, case in zip(candidates, cases, strict=False) if case.role == "drafter"]
+    if not scored:
+        return 0.0
+    hits = sum(1 for cand in scored if len(cand) >= 40 and re.search(r"(?m)^#{1,6} ", cand))
+    return hits / len(scored)

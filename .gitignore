@@ -16,6 +16,9 @@ memory/
 .env
 .env.*
 
+# eval suite files built from traces (raw local content, never commit)
+suites/
+
 # Code review graph
 .code-review-graph/
 
